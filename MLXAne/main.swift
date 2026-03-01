@@ -15,12 +15,31 @@ import AVFAudio
 actor ChatEngine {
     private var session: ChatSession?
     let maxTokens = 4096
+    private let executionDevice: Device = .ane
+//    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
+    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/nanbeige4.1_3b"))
 
     func loadSessionIfNeeded() async throws {
         if session != nil { return }
+
+        guard executionDevice.isAvailable else {
+            throw NSError(
+                domain: "ChatEngine",
+                code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "ANE backend is not available on this runtime."]
+            )
+        }
+        guard Device.defaultDevice().deviceType == .ane else {
+            throw NSError(
+                domain: "ChatEngine",
+                code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "Default MLX device is not ANE."]
+            )
+        }
+        print("Using execution device: \(executionDevice)")
+
         let time = try await measure {
             let modelFactory: ModelFactory = LLMModelFactory.shared
-            let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
             print("Loading model \(model.name)")
             let modelContainer = try await modelFactory.loadContainer(configuration: model)
             self.session = ChatSession(modelContainer)
@@ -32,9 +51,20 @@ actor ChatEngine {
         try await loadSessionIfNeeded()
         guard let session else { throw NSError(domain: "ChatEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to initialize session."]) }
         let time = try await measure {
-            let response = try await session.respond(to: prompt)
-            print(response, terminator: "")
-            fflush(stdout)
+            for try await response in session.streamDetails(to: prompt, images: [], videos: []) {
+                switch response {
+                case .chunk(let text):
+                    print(text, terminator: "")
+                    fflush(stdout)
+                case .info(let info):
+                    print("\nPP:\t\(info.promptTokensPerSecond)")
+                    print("TG:\t\(info.tokensPerSecond)")
+                case .toolCall(let tool):
+                    print("tool call \(tool)")
+                    break
+                }
+
+            }
         }
         print("Responded in \(time) seconds.")
     }
@@ -42,6 +72,7 @@ actor ChatEngine {
 
 @MainActor
 final class Main {
+    private let executionDevice: Device = .ane
 
     private var isThinking = false {
         didSet {
@@ -58,6 +89,12 @@ final class Main {
     private let engine = ChatEngine()
 
     func main() {
+        guard executionDevice.isAvailable else {
+            print("ANE backend is not available. Exiting.")
+            return
+        }
+        Device.setDefault(device: executionDevice)
+        print("Using execution device: \(executionDevice)")
         print("Welcome to the Swift CLI app! Type 'bye' to exit.")
 
         inputSource.onInput = { [weak self] input in
