@@ -14,10 +14,15 @@ import AVFAudio
 
 actor ChatEngine {
     private var session: ChatSession?
-    let maxTokens = 4096
-    private let executionDevice: Device = .ane
+    let maxTokens = 200
+    private var dualDiagnostics: DualDeviceDiagnostics
 //    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
+//    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/gptoss20b_8bit"))
     private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/nanbeige4.1_3b"))
+
+    init(dualDiagnostics: DualDeviceDiagnostics) {
+        self.dualDiagnostics = dualDiagnostics
+    }
 
     private func reportANEDiagnostics(_ label: String) {
         let snapshot = ANE.diagnostics()
@@ -27,30 +32,45 @@ actor ChatEngine {
         }
     }
 
+    private func reportDualDiagnostics(_ label: String) {
+        print("[DualDevice] \(label): \(dualDiagnostics)")
+    }
+
     func loadSessionIfNeeded() async throws {
         if session != nil { return }
+
+        let executionDevice = dualDiagnostics.defaultDevice
 
         guard executionDevice.isAvailable else {
             throw NSError(
                 domain: "ChatEngine",
                 code: 2,
-                userInfo: [NSLocalizedDescriptionKey: "ANE backend is not available on this runtime."]
+                userInfo: [NSLocalizedDescriptionKey: "\(executionDevice) backend is not available on this runtime."]
             )
         }
-        guard Device.defaultDevice().deviceType == .ane else {
+        guard Device.defaultDevice().deviceType == executionDevice.deviceType else {
             throw NSError(
                 domain: "ChatEngine",
                 code: 3,
-                userInfo: [NSLocalizedDescriptionKey: "Default MLX device is not ANE."]
+                userInfo: [NSLocalizedDescriptionKey: "Default MLX device does not match configured execution mode."]
             )
         }
         print("Using execution device: \(executionDevice)")
+        reportDualDiagnostics("startup")
 
         let time = try await measure {
             let modelFactory: ModelFactory = LLMModelFactory.shared
             print("Loading model \(model.name)")
             let modelContainer = try await modelFactory.loadContainer(configuration: model)
-            self.session = ChatSession(modelContainer)
+            if dualDiagnostics.isDualModeEnabled {
+                let policy = dualDiagnostics.policy
+                let rewriteResult = await modelContainer.perform { context in
+                    rewriteModelForDualDevice(model: context.model, policy: policy)
+                }
+                dualDiagnostics.rewriteResult = rewriteResult
+                print("[DualDevice] rewrite: \(rewriteResult)")
+            }
+            self.session = ChatSession(modelContainer, generateParameters: GenerateParameters(maxTokens: maxTokens))
         }
         print("Model loaded in \(time) seconds.")
     }
@@ -59,6 +79,7 @@ actor ChatEngine {
         try await loadSessionIfNeeded()
         guard let session else { throw NSError(domain: "ChatEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to initialize session."]) }
         ANE.resetDiagnostics()
+        reportDualDiagnostics("request")
         reportANEDiagnostics("before")
         let time = try await measure {
             for try await response in session.streamDetails(to: prompt, images: [], videos: []) {
@@ -83,7 +104,8 @@ actor ChatEngine {
 
 @MainActor
 final class Main {
-    private let executionDevice: Device = .ane
+    private let dualPolicy = DualDevicePolicy()
+    private var engine: ChatEngine?
 
     private var isThinking = false {
         didSet {
@@ -97,15 +119,20 @@ final class Main {
     }
     private let runLoop = RunLoop.current
     private let inputSource = InputSource()
-    private let engine = ChatEngine()
 
     func main() {
+        let dualDiagnostics = DualDeviceDiagnostics.detect(policy: dualPolicy)
+        let executionDevice = dualDiagnostics.defaultDevice
+
         guard executionDevice.isAvailable else {
-            print("ANE backend is not available. Exiting.")
+            print("\(executionDevice) backend is not available. Exiting.")
             return
         }
         Device.setDefault(device: executionDevice)
+        engine = ChatEngine(dualDiagnostics: dualDiagnostics)
+
         print("Using execution device: \(executionDevice)")
+        print("[DualDevice] \(dualDiagnostics)")
         print("ANE private runtime available: \(ANE.runtimeIsAvailable)")
         if !ANE.runtimeIsAvailable {
             print("ANE private runtime unavailable reason: \(ANE.runtimeUnavailableReason)")
@@ -117,6 +144,7 @@ final class Main {
 
         inputSource.onInput = { [weak self] input in
             guard let self else { return }
+            guard self.engine != nil else { return }
 
             guard !isThinking else { return }
 
@@ -150,10 +178,12 @@ final class Main {
 //    }
 
     func loadSession() async throws {
+        guard let engine else { return }
         try await engine.loadSessionIfNeeded()
     }
 
     func run(prompt: String) async throws {
+        guard let engine else { return }
         try await engine.respond(to: prompt)
     }
 
@@ -181,10 +211,14 @@ class InputSource {
                 if isRunning {
                     print("\nEnter a command:", terminator: " ")
                 }
-                guard let input = readLine() else {
+                guard var input = readLine() else {
                     Thread.sleep(forTimeInterval: 0.1)
                     continue
                 }
+                if input.starts(with: "readFile:"), FileManager.default.fileExists(atPath: input.replacing("readFile:", with: "")) {
+                    input = (try? String(contentsOfFile: input.replacing("readFile:", with: ""), encoding: .utf8)) ?? input
+                }
+                print("input length: \(input.count)")
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     if self.isRunning {
