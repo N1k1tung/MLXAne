@@ -19,6 +19,14 @@ actor ChatEngine {
 //    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
     private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/nanbeige4.1_3b"))
 
+    private func reportANEDiagnostics(_ label: String) {
+        let snapshot = ANE.diagnostics()
+        print("[ANE] \(label): \(snapshot)")
+        if snapshot.supportedOps > 0 && snapshot.aneDispatches == 0 {
+            print("[ANE] No native ANE dispatch succeeded despite supported candidates. Set MLX_ANE_DEBUG=1 to inspect per-op routing/compile failures.")
+        }
+    }
+
     func loadSessionIfNeeded() async throws {
         if session != nil { return }
 
@@ -50,6 +58,8 @@ actor ChatEngine {
     func respond(to prompt: String) async throws {
         try await loadSessionIfNeeded()
         guard let session else { throw NSError(domain: "ChatEngine", code: 1, userInfo: [NSLocalizedDescriptionKey: "Failed to initialize session."]) }
+        ANE.resetDiagnostics()
+        reportANEDiagnostics("before")
         let time = try await measure {
             for try await response in session.streamDetails(to: prompt, images: [], videos: []) {
                 switch response {
@@ -66,6 +76,7 @@ actor ChatEngine {
 
             }
         }
+        reportANEDiagnostics("after")
         print("Responded in \(time) seconds.")
     }
 }
@@ -95,6 +106,13 @@ final class Main {
         }
         Device.setDefault(device: executionDevice)
         print("Using execution device: \(executionDevice)")
+        print("ANE private runtime available: \(ANE.runtimeIsAvailable)")
+        if !ANE.runtimeIsAvailable {
+            print("ANE private runtime unavailable reason: \(ANE.runtimeUnavailableReason)")
+        }
+        let debugSetting = ProcessInfo.processInfo.environment["MLX_ANE_DEBUG"] ?? "0 (default)"
+        print("MLX_ANE_DEBUG=\(debugSetting)")
+        print("ANE starts with native-runtime defaults. Set MLX_ANE_DEBUG=1 for verbose diagnostics.")
         print("Welcome to the Swift CLI app! Type 'bye' to exit.")
 
         inputSource.onInput = { [weak self] input in
