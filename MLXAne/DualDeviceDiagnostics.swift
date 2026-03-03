@@ -4,6 +4,7 @@ import MLX
 enum DualDeviceMode: String, Sendable {
     case dualGPUANE = "dual-gpu-ane"
     case aneOnly = "ane-only"
+    case gpuOnly = "gpu-only"
 }
 
 struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
@@ -13,18 +14,9 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
     var rewriteResult: DualDeviceRewriteResult?
 
     static func detect(policy: DualDevicePolicy) -> DualDeviceDiagnostics {
-        guard policy.enabled else {
-            return DualDeviceDiagnostics(
-                mode: .aneOnly,
-                policy: policy,
-                gatingReason: "disabled-by-policy",
-                rewriteResult: nil
-            )
-        }
-
         guard Device.isAvailable(.gpu) else {
             return DualDeviceDiagnostics(
-                mode: .aneOnly,
+                mode: .gpuOnly,
                 policy: policy,
                 gatingReason: "gpu-unavailable",
                 rewriteResult: nil
@@ -33,7 +25,7 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
 
         guard Device.isAvailable(.ane) else {
             return DualDeviceDiagnostics(
-                mode: .aneOnly,
+                mode: .gpuOnly,
                 policy: policy,
                 gatingReason: "ane-unavailable",
                 rewriteResult: nil
@@ -43,7 +35,7 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
         guard ANE.runtimeIsAvailable else {
             let reason = ANE.runtimeUnavailableReason
             return DualDeviceDiagnostics(
-                mode: .aneOnly,
+                mode: .gpuOnly,
                 policy: policy,
                 gatingReason: reason.isEmpty ? "ane-runtime-unavailable" : reason,
                 rewriteResult: nil
@@ -63,10 +55,12 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
     }
 
     var defaultDevice: Device {
-        if isDualModeEnabled {
+        switch mode {
+        case .dualGPUANE, .gpuOnly:
             return .gpu
+        case .aneOnly:
+            return .ane
         }
-        return Device.isAvailable(.ane) ? .ane : .gpu
     }
 
     var description: String {
@@ -75,6 +69,9 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
             "aneFraction=\(policy.aneFraction)",
             "splitAlign=\(policy.splitAlign)",
             "minOutputFeatures=\(policy.minOutputFeatures)",
+            "minPrefillTokens=\(policy.minPrefillTokens)",
+            "restrictToMLP=\(policy.restrictToMLP)",
+            "syncBranches=\(policy.synchronizeBranchesBeforeMerge)",
         ]
 
         if let gatingReason {

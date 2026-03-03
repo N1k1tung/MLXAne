@@ -11,28 +11,44 @@ final class DualDeviceLinear: Linear {
     private let gpuWeightT: MLXArray
     private let gpuBias: MLXArray?
 
-    private let aneWeightTFp16: MLXArray
-    private let aneBiasFp16: MLXArray?
-    private static let synchronizeBranchesBeforeMerge: Bool = true
+    private let aneWeightT: MLXArray
+    private let aneBias: MLXArray?
+    private let aneComputeDType: DType
+    private let minPrefillTokens: Int
+    private let synchronizeBranchesBeforeMerge: Bool
+
+    private static func chooseAneComputeDType(weightDType: DType) -> DType {
+        switch weightDType {
+        case .float16, .float32:
+            return weightDType
+        case .bfloat16:
+            return .float32
+        default:
+            return .float16
+        }
+    }
 
     private func shouldUseDualPath(_ x: MLXArray) -> Bool {
-        guard x.ndim >= 1, x.dim(-1) == inputFeatures, x.dtype.isFloatingPoint else {
+        guard x.ndim >= 2, x.dim(-1) == inputFeatures, x.dtype.isFloatingPoint else {
             return false
         }
 
         // Decode path uses single-token activations and is currently more
         // stable on the baseline path. Keep dual split for prefill.
-        if x.ndim == 1 {
-            return false
-        }
-        if x.dim(-2) <= 1 {
+        if x.dim(-2) < minPrefillTokens {
             return false
         }
 
         return true
     }
 
-    init?(linear: Linear, gpuRows: Int, aneRows: Int) {
+    init?(
+        linear: Linear,
+        gpuRows: Int,
+        aneRows: Int,
+        minPrefillTokens: Int,
+        synchronizeBranchesBeforeMerge: Bool
+    ) {
         guard linear.weight.ndim == 2 else {
             return nil
         }
@@ -52,26 +68,29 @@ final class DualDeviceLinear: Linear {
         self.outputFeatures = outputFeatures
         self.gpuRows = gpuRows
         self.aneRows = aneRows
+        self.minPrefillTokens = max(2, minPrefillTokens)
+        self.synchronizeBranchesBeforeMerge = synchronizeBranchesBeforeMerge
+        self.aneComputeDType = Self.chooseAneComputeDType(weightDType: linear.weight.dtype)
 
         let gpuWeight = linear.weight[0 ..< gpuRows, 0 ..< inputFeatures, stream: .gpu]
         let aneWeight = linear.weight[gpuRows ..< outputFeatures, 0 ..< inputFeatures, stream: .ane]
-            .asType(.float16, stream: .ane)
+            .asType(aneComputeDType, stream: .ane)
 
         self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
-        self.aneWeightTFp16 = contiguous(
+        self.aneWeightT = contiguous(
             aneWeight.transposed(stream: .ane),
             stream: .ane
         )
 
         if let bias = linear.bias {
             self.gpuBias = contiguous(bias[0 ..< gpuRows, stream: .gpu], stream: .gpu)
-            self.aneBiasFp16 = contiguous(
-                bias[gpuRows ..< outputFeatures, stream: .ane].asType(.float16, stream: .ane),
+            self.aneBias = contiguous(
+                bias[gpuRows ..< outputFeatures, stream: .ane].asType(aneComputeDType, stream: .ane),
                 stream: .ane
             )
         } else {
             self.gpuBias = nil
-            self.aneBiasFp16 = nil
+            self.aneBias = nil
         }
 
         super.init(weight: linear.weight, bias: linear.bias)
@@ -90,20 +109,23 @@ final class DualDeviceLinear: Linear {
             gpuOut = gpuMatmul
         }
 
-        let xAneFp16 = contiguous(x.asType(.float16, stream: .ane), stream: .ane)
-        let aneMatmul = matmul(xAneFp16, aneWeightTFp16, stream: .ane)
-        let aneOutFp16: MLXArray
-        if let aneBiasFp16 {
-            aneOutFp16 = add(aneMatmul, aneBiasFp16, stream: .ane)
+        let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: .ane)
+        let aneInput = contiguous(xAne, stream: .ane)
+        let aneMatmul = matmul(aneInput, aneWeightT, stream: .ane)
+        let aneOutRaw: MLXArray
+        if let aneBias {
+            aneOutRaw = add(aneMatmul, aneBias, stream: .ane)
         } else {
-            aneOutFp16 = aneMatmul
+            aneOutRaw = aneMatmul
         }
 
-        if Self.synchronizeBranchesBeforeMerge {
-            eval(gpuOut, aneOutFp16)
+        if synchronizeBranchesBeforeMerge {
+            eval(gpuOut, aneOutRaw)
         }
 
-        let aneOut = aneOutFp16.asType(gpuOut.dtype, stream: .gpu)
+        let aneOut = (aneOutRaw.dtype == gpuOut.dtype)
+            ? aneOutRaw
+            : aneOutRaw.asType(gpuOut.dtype, stream: .gpu)
         return concatenated([gpuOut, aneOut], axis: -1, stream: .gpu)
     }
 }

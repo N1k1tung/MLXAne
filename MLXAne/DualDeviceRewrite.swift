@@ -9,6 +9,7 @@ struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
     var skippedQuantized = 0
     var skippedHead = 0
     var skippedNonHidden = 0
+    var skippedNonMLP = 0
     var skippedSmall = 0
     var skippedInvalidShape = 0
     var skippedSplit = 0
@@ -21,6 +22,7 @@ struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
             "skippedQuantized=\(skippedQuantized)",
             "skippedHead=\(skippedHead)",
             "skippedNonHidden=\(skippedNonHidden)",
+            "skippedNonMLP=\(skippedNonMLP)",
             "skippedSmall=\(skippedSmall)",
             "skippedInvalidShape=\(skippedInvalidShape)",
             "skippedSplit=\(skippedSplit)",
@@ -72,10 +74,6 @@ private func keyPathComponents(_ key: String) -> [String] {
 func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolicy) -> DualDeviceRewriteResult {
     var result = DualDeviceRewriteResult()
 
-    guard policy.enabled else {
-        return result
-    }
-
     let leaves = model.leafModules().flattened()
     var replacements = [(String, Module)]()
 
@@ -91,6 +89,10 @@ func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolic
         // Restrict phase-1 splitting to transformer hidden layers.
         if !keyComponents.contains("layers") {
             result.skippedNonHidden += 1
+            continue
+        }
+        if policy.restrictToMLP && !keyComponents.contains("mlp") {
+            result.skippedNonMLP += 1
             continue
         }
 
@@ -123,7 +125,9 @@ func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolic
         guard let wrapped = DualDeviceLinear(
             linear: linear,
             gpuRows: split.gpuRows,
-            aneRows: split.aneRows
+            aneRows: split.aneRows,
+            minPrefillTokens: policy.minPrefillTokens,
+            synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
         ) else {
             result.skippedInvalidShape += 1
             continue
