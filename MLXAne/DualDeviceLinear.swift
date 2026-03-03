@@ -13,6 +13,7 @@ final class DualDeviceLinear: Linear {
 
     private let aneWeightTFp16: MLXArray
     private let aneBiasFp16: MLXArray?
+    private static let synchronizeBranchesBeforeMerge: Bool = true
 
     private func shouldUseDualPath(_ x: MLXArray) -> Bool {
         guard x.ndim >= 1, x.dim(-1) == inputFeatures, x.dtype.isFloatingPoint else {
@@ -96,6 +97,10 @@ final class DualDeviceLinear: Linear {
             aneOutFp16 = add(aneMatmul, aneBiasFp16, stream: .ane)
         } else {
             aneOutFp16 = aneMatmul
+        }
+
+        if Self.synchronizeBranchesBeforeMerge {
+            eval(gpuOut, aneOutFp16)
         }
 
         let aneOut = aneOutFp16.asType(gpuOut.dtype, stream: .gpu)

@@ -54,7 +54,22 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "MLX_ANE_DEBUG"
+            value = "0"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "MLX_ANE_DIAGNOSTICS"
             value = "1"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "MLX_ANE_PROFILE"
+            value = "1"
+            isEnabled = "YES">
+         </EnvironmentVariable>
+         <EnvironmentVariable
+            key = "MLX_ANE_PROFILE_EVERY"
+            value = "2000"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>

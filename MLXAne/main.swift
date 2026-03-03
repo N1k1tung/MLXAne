@@ -14,7 +14,7 @@ import AVFAudio
 
 actor ChatEngine {
     private var session: ChatSession?
-    let maxTokens = 200
+    let maxTokens = 80
     private var dualDiagnostics: DualDeviceDiagnostics
 //    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
 //    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/gptoss20b_8bit"))
@@ -61,16 +61,15 @@ actor ChatEngine {
         let time = try await measure {
             let modelFactory: ModelFactory = LLMModelFactory.shared
             print("Loading model \(model.name)")
-            let modelContainer = try await modelFactory.loadContainer(configuration: model)
+            let modelContext = try await modelFactory.load(configuration: model, lazy: true)
             if dualDiagnostics.isDualModeEnabled {
                 let policy = dualDiagnostics.policy
-                let rewriteResult = await modelContainer.perform { context in
-                    rewriteModelForDualDevice(model: context.model, policy: policy)
-                }
+                let rewriteResult = rewriteModelForDualDevice(model: modelContext.model, policy: policy)
                 dualDiagnostics.rewriteResult = rewriteResult
                 print("[DualDevice] rewrite: \(rewriteResult)")
             }
-            self.session = ChatSession(modelContainer, generateParameters: GenerateParameters(maxTokens: maxTokens))
+            eval(modelContext.model)
+            self.session = ChatSession(modelContext, generateParameters: GenerateParameters(maxTokens: maxTokens))
         }
         print("Model loaded in \(time) seconds.")
     }
