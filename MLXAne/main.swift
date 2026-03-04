@@ -14,7 +14,7 @@ import AVFAudio
 
 actor ChatEngine {
     private var session: ChatSession?
-    let maxTokens = 200
+    let maxTokens = 50
     private var dualDiagnostics: DualDeviceDiagnostics
 //    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
 //    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/gptoss20b_8bit"))

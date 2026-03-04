@@ -10,7 +10,6 @@
 		0C336DA92D5A333700D05F0B /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DA52D5A333700D05F0B /* MLX */; };
 		0C336DAA2D5A333700D05F0B /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DA42D5A333700D05F0B /* MLX */; };
 		0C336DAC2D5A333700D05F0B /* MLX in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DA62D5A333700D05F0B /* MLX */; };
-		0C336DB62D5A336100D05F0B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C336DB52D5A335A00D05F0B /* main.swift */; };
 		0C336DB82D5A345B00D05F0B /* MLXRandom in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DB72D5A345B00D05F0B /* MLXRandom */; };
 		0C336DBA2D5A36E400D05F0B /* MLXFast in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DB92D5A36E400D05F0B /* MLXFast */; };
 		0C3BE4DE2F0136EB00B3F498 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0C3BE4DD2F0136EB00B3F498 /* MLXVLM */; };
@@ -46,7 +45,6 @@
 
 /* Begin PBXFileReference section */
 		0C336DB22D5A333700D05F0B /* Test */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = Test; sourceTree = BUILT_PRODUCTS_DIR; };
-		0C336DB52D5A335A00D05F0B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		0CC18F7B2D527CF5006E0291 /* MLXAne */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MLXAne; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -54,6 +52,11 @@
 		0CC18F7D2D527CF5006E0291 /* MLXAne */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = MLXAne;
+			sourceTree = "<group>";
+		};
+		0CD439B02F58484F00C8EF57 /* Test */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Test;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -89,18 +92,10 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		0C336DB42D5A335400D05F0B /* Test */ = {
-			isa = PBXGroup;
-			children = (
-				0C336DB52D5A335A00D05F0B /* main.swift */,
-			);
-			path = Test;
-			sourceTree = "<group>";
-		};
 		0CC18F722D527CF5006E0291 = {
 			isa = PBXGroup;
 			children = (
-				0C336DB42D5A335400D05F0B /* Test */,
+				0CD439B02F58484F00C8EF57 /* Test */,
 				0CC18F7D2D527CF5006E0291 /* MLXAne */,
 				0CC18F8D2D527E0D006E0291 /* Frameworks */,
 				0CC18F7C2D527CF5006E0291 /* Products */,
@@ -137,6 +132,9 @@
 			buildRules = (
 			);
 			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0CD439B02F58484F00C8EF57 /* Test */,
 			);
 			name = Test;
 			packageProductDependencies = (
@@ -222,7 +220,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0C336DB62D5A336100D05F0B /* main.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
