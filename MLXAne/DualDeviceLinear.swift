@@ -9,10 +9,9 @@ final class DualDeviceLinear: Linear {
     let aneRows: Int
 
     private let gpuWeightT: MLXArray
-    private let gpuBias: MLXArray?
+    private let mergedBiasGPU: MLXArray?
 
     private let aneWeightT: MLXArray
-    private let aneBias: MLXArray?
     private let aneComputeDType: DType
     private let minPrefillTokens: Int
     private let synchronizeBranchesBeforeMerge: Bool
@@ -83,14 +82,9 @@ final class DualDeviceLinear: Linear {
         )
 
         if let bias = linear.bias {
-            self.gpuBias = contiguous(bias[0 ..< gpuRows, stream: .gpu], stream: .gpu)
-            self.aneBias = contiguous(
-                bias[gpuRows ..< outputFeatures, stream: .ane].asType(aneComputeDType, stream: .ane),
-                stream: .ane
-            )
+            self.mergedBiasGPU = contiguous(bias[0 ..< outputFeatures, stream: .gpu], stream: .gpu)
         } else {
-            self.gpuBias = nil
-            self.aneBias = nil
+            self.mergedBiasGPU = nil
         }
 
         super.init(weight: linear.weight, bias: linear.bias)
@@ -101,23 +95,11 @@ final class DualDeviceLinear: Linear {
             return super.callAsFunction(x)
         }
 
-        let gpuMatmul = matmul(x, gpuWeightT, stream: .gpu)
-        let gpuOut: MLXArray
-        if let gpuBias {
-            gpuOut = add(gpuMatmul, gpuBias, stream: .gpu)
-        } else {
-            gpuOut = gpuMatmul
-        }
+        let gpuOut = matmul(x, gpuWeightT, stream: .gpu)
 
         let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: .ane)
         let aneInput = contiguous(xAne, stream: .ane)
-        let aneMatmul = matmul(aneInput, aneWeightT, stream: .ane)
-        let aneOutRaw: MLXArray
-        if let aneBias {
-            aneOutRaw = add(aneMatmul, aneBias, stream: .ane)
-        } else {
-            aneOutRaw = aneMatmul
-        }
+        let aneOutRaw = matmul(aneInput, aneWeightT, stream: .ane)
 
         // Keep merge on GPU stream so dependency tracking is explicit and we
         // avoid eager host-side barriers by default.
@@ -127,6 +109,10 @@ final class DualDeviceLinear: Linear {
         if synchronizeBranchesBeforeMerge {
             eval(aneOut)
         }
-        return concatenated([gpuOut, aneOut], axis: -1, stream: .gpu)
+        let merged = concatenated([gpuOut, aneOut], axis: -1, stream: .gpu)
+        if let mergedBiasGPU {
+            return add(merged, mergedBiasGPU, stream: .gpu)
+        }
+        return merged
     }
 }
