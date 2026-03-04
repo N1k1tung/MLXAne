@@ -43,7 +43,7 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
         }
 
         return DualDeviceDiagnostics(
-            mode: .aneOnly,
+            mode: .dualGPUANE,
             policy: policy,
             gatingReason: nil,
             rewriteResult: nil

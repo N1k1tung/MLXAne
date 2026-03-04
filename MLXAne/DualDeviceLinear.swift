@@ -119,13 +119,14 @@ final class DualDeviceLinear: Linear {
             aneOutRaw = aneMatmul
         }
 
-        if synchronizeBranchesBeforeMerge {
-            eval(gpuOut, aneOutRaw)
-        }
-
+        // Keep merge on GPU stream so dependency tracking is explicit and we
+        // avoid eager host-side barriers by default.
         let aneOut = (aneOutRaw.dtype == gpuOut.dtype)
-            ? aneOutRaw
+            ? contiguous(aneOutRaw, stream: .gpu)
             : aneOutRaw.asType(gpuOut.dtype, stream: .gpu)
+        if synchronizeBranchesBeforeMerge {
+            eval(aneOut)
+        }
         return concatenated([gpuOut, aneOut], axis: -1, stream: .gpu)
     }
 }
