@@ -183,8 +183,7 @@ final class DualDeviceLinear: Linear {
         }
 
         let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: otherStream)
-        let aneInput = contiguous(xAne, stream: otherStream)
-        var aneOut = matmul(aneInput, aneWeightT, stream: otherStream)
+        var aneOut = matmul(xAne, aneWeightT, stream: otherStream)
         if let aneBias {
             aneOut = add(aneOut, aneBias, stream: otherStream)
         }
@@ -197,13 +196,9 @@ final class DualDeviceLinear: Linear {
     }
 
     private func forwardShardedToAll(_ x: MLXArray) -> MLXArray {
-        let inputShards = x.split(indices: [gpuShardFeatures], axis: -1, stream: .gpu)
-        guard inputShards.count == 2 else {
-            return super.callAsFunction(x)
-        }
-
-        let gpuInput = contiguous(inputShards[0], stream: .gpu)
-        let aneInputSource = inputShards[1]
+        let gpuInputSource = x[0..., 0..., ..<gpuShardFeatures, stream: .gpu]
+        let aneInputSource = x[0..., 0..., gpuShardFeatures..., stream: .gpu]
+        let gpuInput = contiguous(gpuInputSource, stream: .gpu)
         let aneInputTyped = (aneInputSource.dtype == aneComputeDType)
             ? aneInputSource
             : aneInputSource.asType(aneComputeDType, stream: otherStream)
