@@ -26,7 +26,7 @@ final class DualDeviceLinear: Linear {
 
     // Keep async dual-device execution bounded so GPU command buffers do not
     // accumulate an unbounded number of ANE-dependent waits.
-    private static let asyncCheckpointStride: UInt = 32
+    private static let asyncCheckpointStride: UInt = 8
     private static let asyncCheckpointLock = UnfairLock()
     nonisolated(unsafe) private static var asyncCheckpointCounter = 0
 
@@ -246,8 +246,8 @@ final class DualDeviceLinear: Linear {
     }
 
     private func forwardShardedToAll(_ x: MLXArray) -> MLXArray {
-        let gpuInputSource = x[0..., 0..., ..<gpuShardFeatures, stream: .gpu]
-        let aneInputSource = x[0..., 0..., gpuShardFeatures..., stream: .gpu]
+        let gpuInputSource = x[.ellipsis, ..<gpuShardFeatures, stream: .gpu]
+        let aneInputSource = x[.ellipsis, gpuShardFeatures..., stream: otherStream]
         let gpuInput = contiguous(gpuInputSource, stream: .gpu)
         let aneInputTyped = (aneInputSource.dtype == aneComputeDType)
             ? aneInputSource
