@@ -25,6 +25,14 @@ final class DualDeviceLinear: Linear {
     private let minPrefillTokens: Int
     private let synchronizeBranchesBeforeMerge: Bool
 
+    // Keep async dual-device execution bounded so GPU command buffers do not
+    // accumulate an unbounded number of ANE-dependent waits.
+    private static let asyncCheckpointStride: UInt = 32
+    private static let asyncCheckpointLock = UnfairLock()
+    nonisolated(unsafe) private static var asyncCheckpointCounter = 0
+
+    private let otherStream: StreamOrDevice = .ane
+
     private static func chooseAneComputeDType(weightDType: DType) -> DType {
         switch weightDType {
         case .float16, .float32:
@@ -88,18 +96,18 @@ final class DualDeviceLinear: Linear {
 
             let gpuWeight = linear.weight[0 ..< gpuShardFeatures, 0 ..< inputFeatures, stream: .gpu]
             let aneWeight = linear.weight[
-                gpuShardFeatures ..< outputFeatures, 0 ..< inputFeatures, stream: .ane
-            ].asType(aneComputeDType, stream: .ane)
+                gpuShardFeatures ..< outputFeatures, 0 ..< inputFeatures, stream: otherStream
+            ].asType(aneComputeDType, stream: otherStream)
 
             self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
-            self.aneWeightT = contiguous(aneWeight.transposed(stream: .ane), stream: .ane)
+            self.aneWeightT = contiguous(aneWeight.transposed(stream: otherStream), stream: otherStream)
 
             if let bias = linear.bias {
                 self.gpuBias = contiguous(bias[0 ..< gpuShardFeatures, stream: .gpu], stream: .gpu)
                 self.aneBias = contiguous(
-                    bias[gpuShardFeatures ..< outputFeatures, stream: .ane]
-                        .asType(aneComputeDType, stream: .ane),
-                    stream: .ane
+                    bias[gpuShardFeatures ..< outputFeatures, stream: otherStream]
+                        .asType(aneComputeDType, stream: otherStream),
+                    stream: otherStream
                 )
             } else {
                 self.gpuBias = nil
@@ -116,11 +124,11 @@ final class DualDeviceLinear: Linear {
 
             let gpuWeight = linear.weight[0 ..< outputFeatures, 0 ..< gpuShardFeatures, stream: .gpu]
             let aneWeight = linear.weight[
-                0 ..< outputFeatures, gpuShardFeatures ..< inputFeatures, stream: .ane
-            ].asType(aneComputeDType, stream: .ane)
+                0 ..< outputFeatures, gpuShardFeatures ..< inputFeatures, stream: otherStream
+            ].asType(aneComputeDType, stream: otherStream)
 
             self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
-            self.aneWeightT = contiguous(aneWeight.transposed(stream: .ane), stream: .ane)
+            self.aneWeightT = contiguous(aneWeight.transposed(stream: otherStream), stream: otherStream)
 
             self.gpuBias = nil
             self.aneBias = nil
@@ -154,21 +162,35 @@ final class DualDeviceLinear: Linear {
         return value.asType(targetDType, stream: .gpu)
     }
 
+    private func shouldCheckpointBranchMerge() -> Bool {
+        if synchronizeBranchesBeforeMerge {
+            return true
+        }
+        return Self.asyncCheckpointLock.withLock {
+            Self.asyncCheckpointCounter += 1
+            if Self.asyncCheckpointCounter >= Self.asyncCheckpointStride {
+                Self.asyncCheckpointCounter = 0
+                return true
+            }
+            return false
+        }
+    }
+
     private func forwardAllToSharded(_ x: MLXArray) -> MLXArray {
         var gpuOut = matmul(x, gpuWeightT, stream: .gpu)
         if let gpuBias {
             gpuOut = add(gpuOut, gpuBias, stream: .gpu)
         }
 
-        let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: .ane)
-        let aneInput = contiguous(xAne, stream: .ane)
-        var aneOut = matmul(aneInput, aneWeightT, stream: .ane)
+        let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: otherStream)
+        let aneInput = contiguous(xAne, stream: otherStream)
+        var aneOut = matmul(aneInput, aneWeightT, stream: otherStream)
         if let aneBias {
-            aneOut = add(aneOut, aneBias, stream: .ane)
+            aneOut = add(aneOut, aneBias, stream: otherStream)
         }
 
         let aneOutGPU = moveToGPU(aneOut, targetDType: gpuOut.dtype)
-        if synchronizeBranchesBeforeMerge {
+        if shouldCheckpointBranchMerge() {
             eval(aneOutGPU)
         }
         return concatenated([gpuOut, aneOutGPU], axis: -1, stream: .gpu)
@@ -184,13 +206,13 @@ final class DualDeviceLinear: Linear {
         let aneInputSource = inputShards[1]
         let aneInputTyped = (aneInputSource.dtype == aneComputeDType)
             ? aneInputSource
-            : aneInputSource.asType(aneComputeDType, stream: .ane)
-        let aneInput = contiguous(aneInputTyped, stream: .ane)
+            : aneInputSource.asType(aneComputeDType, stream: otherStream)
+        let aneInput = contiguous(aneInputTyped, stream: otherStream)
 
         let gpuPartial = matmul(gpuInput, gpuWeightT, stream: .gpu)
-        let anePartialRaw = matmul(aneInput, aneWeightT, stream: .ane)
+        let anePartialRaw = matmul(aneInput, aneWeightT, stream: otherStream)
         let anePartial = moveToGPU(anePartialRaw, targetDType: gpuPartial.dtype)
-        if synchronizeBranchesBeforeMerge {
+        if shouldCheckpointBranchMerge() {
             eval(anePartial)
         }
 
