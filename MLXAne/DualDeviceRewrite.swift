@@ -229,8 +229,7 @@ func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolic
             sharding: sharding,
             gpuShardFeatures: split.gpuShard,
             aneShardFeatures: split.aneShard,
-            minPrefillTokens: policy.minPrefillTokens,
-            synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
+            minPrefillTokens: policy.minPrefillTokens
         ) else {
             result.skippedInvalidShape += 1
             continue

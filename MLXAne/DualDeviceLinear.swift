@@ -23,7 +23,6 @@ final class DualDeviceLinear: Linear {
 
     private let aneComputeDType: DType
     private let minPrefillTokens: Int
-    private let synchronizeBranchesBeforeMerge: Bool
 
     // Keep async dual-device execution bounded so GPU command buffers do not
     // accumulate an unbounded number of ANE-dependent waits.
@@ -63,8 +62,7 @@ final class DualDeviceLinear: Linear {
         sharding: DualDeviceLinearSharding,
         gpuShardFeatures: Int,
         aneShardFeatures: Int,
-        minPrefillTokens: Int,
-        synchronizeBranchesBeforeMerge: Bool
+        minPrefillTokens: Int
     ) {
         guard linear.weight.ndim == 2 else {
             return nil
@@ -83,7 +81,6 @@ final class DualDeviceLinear: Linear {
         self.gpuShardFeatures = gpuShardFeatures
         self.aneShardFeatures = aneShardFeatures
         self.minPrefillTokens = max(2, minPrefillTokens)
-        self.synchronizeBranchesBeforeMerge = synchronizeBranchesBeforeMerge
         self.aneComputeDType = Self.chooseAneComputeDType(weightDType: linear.weight.dtype)
 
         switch sharding {
@@ -218,9 +215,6 @@ final class DualDeviceLinear: Linear {
     }
 
     private func shouldCheckpointBranchMerge() -> Bool {
-        if synchronizeBranchesBeforeMerge {
-            return true
-        }
         return Self.asyncCheckpointLock.withLock {
             Self.asyncCheckpointCounter += 1
             if Self.asyncCheckpointCounter >= Self.asyncCheckpointStride {

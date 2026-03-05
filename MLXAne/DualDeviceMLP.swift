@@ -90,8 +90,7 @@ final class DualDeviceMLP: Module, UnaryLayer {
             sharding: .allToSharded,
             gpuShardFeatures: split.gpuShard,
             aneShardFeatures: split.aneShard,
-            minPrefillTokens: policy.minPrefillTokens,
-            synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
+            minPrefillTokens: policy.minPrefillTokens
         ) else {
             return nil
         }
@@ -101,8 +100,7 @@ final class DualDeviceMLP: Module, UnaryLayer {
             sharding: .allToSharded,
             gpuShardFeatures: split.gpuShard,
             aneShardFeatures: split.aneShard,
-            minPrefillTokens: policy.minPrefillTokens,
-            synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
+            minPrefillTokens: policy.minPrefillTokens
         ) else {
             return nil
         }
@@ -112,8 +110,7 @@ final class DualDeviceMLP: Module, UnaryLayer {
             sharding: .shardedToAll,
             gpuShardFeatures: split.gpuShard,
             aneShardFeatures: split.aneShard,
-            minPrefillTokens: policy.minPrefillTokens,
-            synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
+            minPrefillTokens: policy.minPrefillTokens
         ) else {
             return nil
         }

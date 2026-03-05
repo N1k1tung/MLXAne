@@ -71,7 +71,6 @@ struct DualDeviceDiagnostics: Sendable, CustomStringConvertible {
             "minOutputFeatures=\(policy.minOutputFeatures)",
             "minPrefillTokens=\(policy.minPrefillTokens)",
             "restrictToMLP=\(policy.restrictToMLP)",
-            "syncBranches=\(policy.synchronizeBranchesBeforeMerge)",
         ]
 
         if let gatingReason {

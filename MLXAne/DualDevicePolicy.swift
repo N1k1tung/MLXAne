@@ -6,7 +6,6 @@ struct DualDevicePolicy: Sendable {
     let minOutputFeatures: Int
     let minPrefillTokens: Int
     let restrictToMLP: Bool
-    let synchronizeBranchesBeforeMerge: Bool
 
     private static func envDouble(_ key: String, fallback: Double) -> Double {
         guard let raw = ProcessInfo.processInfo.environment[key], let value = Double(raw) else {
@@ -35,13 +34,11 @@ struct DualDevicePolicy: Sendable {
         minOutputFeatures: Int = DualDevicePolicy.envInt("MLX_DUAL_MIN_OUT_FEATURES", fallback: 2048),
         minPrefillTokens: Int = DualDevicePolicy.envInt("MLX_DUAL_MIN_PREFILL_TOKENS", fallback: 64),
         restrictToMLP: Bool = DualDevicePolicy.envBool("MLX_DUAL_RESTRICT_MLP", fallback: true),
-        synchronizeBranchesBeforeMerge: Bool = DualDevicePolicy.envBool("MLX_DUAL_SYNC_BRANCHES", fallback: false),
     ) {
         self.aneFraction = aneFraction
         self.splitAlign = splitAlign
         self.minOutputFeatures = minOutputFeatures
         self.minPrefillTokens = minPrefillTokens
         self.restrictToMLP = restrictToMLP
-        self.synchronizeBranchesBeforeMerge = synchronizeBranchesBeforeMerge
     }
 }
