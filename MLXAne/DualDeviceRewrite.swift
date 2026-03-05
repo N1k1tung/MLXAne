@@ -6,6 +6,7 @@ import MLXNN
 struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
     var visited = 0
     var wrapped = 0
+    var wrappedFusedMLP = 0
     var wrappedAllToSharded = 0
     var wrappedShardedToAll = 0
     var skippedQuantized = 0
@@ -21,6 +22,7 @@ struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
         [
             "visited=\(visited)",
             "wrapped=\(wrapped)",
+            "wrappedFusedMLP=\(wrappedFusedMLP)",
             "wrappedAllToSharded=\(wrappedAllToSharded)",
             "wrappedShardedToAll=\(wrappedShardedToAll)",
             "skippedQuantized=\(skippedQuantized)",
@@ -75,6 +77,62 @@ private func keyPathComponents(_ key: String) -> [String] {
     key.split(separator: ".").map(String.init)
 }
 
+private func underAnyPrefix(_ key: String, prefixes: [String]) -> Bool {
+    for prefix in prefixes where key.hasPrefix(prefix) {
+        return true
+    }
+    return false
+}
+
+private func selectChildLinear(
+    children: [String: Module],
+    preferred: [String]
+) -> Linear? {
+    for key in preferred {
+        if let linear = children[key] as? Linear, !(linear is QuantizedLinear) {
+            return linear
+        }
+    }
+    return nil
+}
+
+private func buildDualDeviceMLP(
+    module: Module,
+    keyComponents: [String],
+    policy: DualDevicePolicy
+) -> DualDeviceMLP? {
+    if !keyComponents.contains("layers") {
+        return nil
+    }
+    if policy.restrictToMLP && !keyComponents.contains("mlp") {
+        return nil
+    }
+
+    let childMap = Dictionary(uniqueKeysWithValues: module.children().flattened())
+    guard let gate = selectChildLinear(
+        children: childMap,
+        preferred: ["gate_proj", "gate", "gateProj"]
+    ),
+        let up = selectChildLinear(
+            children: childMap,
+            preferred: ["up_proj", "up", "upProj"]
+        ),
+        let down = selectChildLinear(
+            children: childMap,
+            preferred: ["down_proj", "down", "downProj"]
+        )
+    else {
+        return nil
+    }
+
+    return DualDeviceMLP(
+        gateLinear: gate,
+        upLinear: up,
+        downLinear: down,
+        policy: policy
+    )
+}
+
 private func selectSharding(for keyComponents: [String], linear: Linear) -> DualDeviceLinearSharding {
     let lowered = keyComponents.map { $0.lowercased() }
     if let leaf = lowered.last {
@@ -97,12 +155,31 @@ private func selectSharding(for keyComponents: [String], linear: Linear) -> Dual
 func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolicy) -> DualDeviceRewriteResult {
     var result = DualDeviceRewriteResult()
 
-    let leaves = model.leafModules().flattened()
     var replacements = [(String, Module)]()
+    var fusedMLPPrefixes = [String]()
+
+    for (key, module) in model.namedModules() {
+        if key.isEmpty {
+            continue
+        }
+        let keyComponents = keyPathComponents(key)
+        if let fusedMLP = buildDualDeviceMLP(module: module, keyComponents: keyComponents, policy: policy) {
+            replacements.append((key, fusedMLP))
+            fusedMLPPrefixes.append(key + ".")
+            result.wrapped += 1
+            result.wrappedFusedMLP += 1
+        }
+    }
+
+    let leaves = model.leafModules().flattened()
 
     for (key, module) in leaves {
         result.visited += 1
         let keyComponents = keyPathComponents(key)
+
+        if underAnyPrefix(key, prefixes: fusedMLPPrefixes) {
+            continue
+        }
 
         if keyComponents.contains("lm_head") {
             result.skippedHead += 1

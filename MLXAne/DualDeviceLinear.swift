@@ -33,6 +33,8 @@ final class DualDeviceLinear: Linear {
 
     private let otherStream: StreamOrDevice = .ane
 
+    var secondaryStream: StreamOrDevice { otherStream }
+
     private static func chooseAneComputeDType(weightDType: DType) -> DType {
         switch weightDType {
         case .float16, .float32:
@@ -153,6 +155,55 @@ final class DualDeviceLinear: Linear {
         case .shardedToAll:
             return forwardShardedToAll(x)
         }
+    }
+
+    func projectAllToShardedParts(_ x: MLXArray) -> (gpu: MLXArray, other: MLXArray)? {
+        guard sharding == .allToSharded, shouldUseDualPath(x) else {
+            return nil
+        }
+
+        var gpuOut = matmul(x, gpuWeightT, stream: .gpu)
+        if let gpuBias {
+            gpuOut = add(gpuOut, gpuBias, stream: .gpu)
+        }
+
+        let xOther = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: otherStream)
+        var otherOut = matmul(xOther, aneWeightT, stream: otherStream)
+        if let aneBias {
+            otherOut = add(otherOut, aneBias, stream: otherStream)
+        }
+        return (gpuOut, otherOut)
+    }
+
+    func projectShardedToAllFromParts(gpuInput: MLXArray, otherInput: MLXArray) -> MLXArray? {
+        guard sharding == .shardedToAll else {
+            return nil
+        }
+        guard gpuInput.ndim >= 2, otherInput.ndim >= 2 else {
+            return nil
+        }
+        guard gpuInput.dim(-1) == gpuShardFeatures, otherInput.dim(-1) == aneShardFeatures else {
+            return nil
+        }
+
+        let gpuLocal = contiguous(gpuInput, stream: .gpu)
+        let otherTyped = (otherInput.dtype == aneComputeDType)
+            ? otherInput
+            : otherInput.asType(aneComputeDType, stream: otherStream)
+        let otherLocal = contiguous(otherTyped, stream: otherStream)
+
+        let gpuPartial = matmul(gpuLocal, gpuWeightT, stream: .gpu)
+        let otherPartialRaw = matmul(otherLocal, aneWeightT, stream: otherStream)
+        let otherPartial = moveToGPU(otherPartialRaw, targetDType: gpuPartial.dtype)
+        if shouldCheckpointBranchMerge() {
+            eval(otherPartial)
+        }
+
+        var merged = add(gpuPartial, otherPartial, stream: .gpu)
+        if let mergedBiasGPU {
+            merged = add(merged, mergedBiasGPU, stream: .gpu)
+        }
+        return merged
     }
 
     private func moveToGPU(_ value: MLXArray, targetDType: DType) -> MLXArray {
