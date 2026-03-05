@@ -101,6 +101,8 @@ final class DualDeviceLinear: Linear {
 
             self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
             self.aneWeightT = contiguous(aneWeight.transposed(stream: otherStream), stream: otherStream)
+            eval(self.aneWeightT)
+            _ = ANE.pinToSurface(self.aneWeightT)
 
             if let bias = linear.bias {
                 self.gpuBias = contiguous(bias[0 ..< gpuShardFeatures, stream: .gpu], stream: .gpu)
@@ -109,6 +111,8 @@ final class DualDeviceLinear: Linear {
                         .asType(aneComputeDType, stream: otherStream),
                     stream: otherStream
                 )
+                eval(self.aneBias!)
+                _ = ANE.pinToSurface(self.aneBias!)
             } else {
                 self.gpuBias = nil
                 self.aneBias = nil
@@ -129,6 +133,8 @@ final class DualDeviceLinear: Linear {
 
             self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
             self.aneWeightT = contiguous(aneWeight.transposed(stream: otherStream), stream: otherStream)
+            eval(self.aneWeightT)
+            _ = ANE.pinToSurface(self.aneWeightT)
 
             self.gpuBias = nil
             self.aneBias = nil
