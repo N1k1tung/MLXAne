@@ -31,9 +31,7 @@ final class DualDeviceLinear: Linear {
     private static let asyncCheckpointLock = UnfairLock()
     nonisolated(unsafe) private static var asyncCheckpointCounter = 0
 
-    private let otherStream: StreamOrDevice = .ane
-
-    var secondaryStream: StreamOrDevice { otherStream }
+    let otherStream: StreamOrDevice = .ane
 
     private static func chooseAneComputeDType(weightDType: DType) -> DType {
         switch weightDType {
@@ -195,13 +193,13 @@ final class DualDeviceLinear: Linear {
         let gpuPartial = matmul(gpuLocal, gpuWeightT, stream: .gpu)
         let otherPartialRaw = matmul(otherLocal, aneWeightT, stream: otherStream)
         let otherPartial = moveToGPU(otherPartialRaw, targetDType: gpuPartial.dtype)
-        if shouldCheckpointBranchMerge() {
-            eval(otherPartial)
-        }
 
         var merged = add(gpuPartial, otherPartial, stream: .gpu)
         if let mergedBiasGPU {
             merged = add(merged, mergedBiasGPU, stream: .gpu)
+        }
+        if shouldCheckpointBranchMerge() {
+            eval(merged)
         }
         return merged
     }
@@ -240,10 +238,11 @@ final class DualDeviceLinear: Linear {
         }
 
         let aneOutGPU = moveToGPU(aneOut, targetDType: gpuOut.dtype)
+        let merged = concatenated([gpuOut, aneOutGPU], axis: -1, stream: .gpu)
         if shouldCheckpointBranchMerge() {
-            eval(aneOutGPU)
+            eval(merged)
         }
-        return concatenated([gpuOut, aneOutGPU], axis: -1, stream: .gpu)
+        return merged
     }
 
     private func forwardShardedToAll(_ x: MLXArray) -> MLXArray {
@@ -258,13 +257,13 @@ final class DualDeviceLinear: Linear {
         let gpuPartial = matmul(gpuInput, gpuWeightT, stream: .gpu)
         let anePartialRaw = matmul(aneInput, aneWeightT, stream: otherStream)
         let anePartial = moveToGPU(anePartialRaw, targetDType: gpuPartial.dtype)
-        if shouldCheckpointBranchMerge() {
-            eval(anePartial)
-        }
 
         var merged = add(gpuPartial, anePartial, stream: .gpu)
         if let mergedBiasGPU {
             merged = add(merged, mergedBiasGPU, stream: .gpu)
+        }
+        if shouldCheckpointBranchMerge() {
+            eval(merged)
         }
         return merged
     }
