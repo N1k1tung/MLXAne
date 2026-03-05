@@ -70,7 +70,13 @@ actor ChatEngine {
                 modelContext.model.rebuildCaches()
             }
             eval(modelContext.model)
-            self.session = ChatSession(modelContext, generateParameters: GenerateParameters(maxTokens: maxTokens))
+            self.session = ChatSession(
+                modelContext,
+                generateParameters: GenerateParameters(
+                    maxTokens: maxTokens,
+                    temperature: 0.0
+                )
+            )
         }
         print("Model loaded in \(time) seconds.")
     }
@@ -214,6 +220,9 @@ class InputSource {
                 guard var input = readLine() else {
                     Thread.sleep(forTimeInterval: 0.1)
                     continue
+                }
+                if input == "bye" {
+                    exit(0)
                 }
                 if input.starts(with: "readfile:"), FileManager.default.fileExists(atPath: input.replacing("readfile:", with: "")) {
                     input = (try? String(contentsOfFile: input.replacing("readfile:", with: ""), encoding: .utf8)) ?? input
