@@ -35,7 +35,7 @@ struct DualDevicePolicy: Sendable {
         minOutputFeatures: Int = DualDevicePolicy.envInt("MLX_DUAL_MIN_OUT_FEATURES", fallback: 2048),
         minPrefillTokens: Int = DualDevicePolicy.envInt("MLX_DUAL_MIN_PREFILL_TOKENS", fallback: 64),
         restrictToMLP: Bool = DualDevicePolicy.envBool("MLX_DUAL_RESTRICT_MLP", fallback: true),
-        synchronizeBranchesBeforeMerge: Bool = DualDevicePolicy.envBool("MLX_DUAL_SYNC_BRANCHES", fallback: true),
+        synchronizeBranchesBeforeMerge: Bool = DualDevicePolicy.envBool("MLX_DUAL_SYNC_BRANCHES", fallback: false),
     ) {
         self.aneFraction = aneFraction
         self.splitAlign = splitAlign

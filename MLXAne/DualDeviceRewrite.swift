@@ -6,6 +6,8 @@ import MLXNN
 struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
     var visited = 0
     var wrapped = 0
+    var wrappedAllToSharded = 0
+    var wrappedShardedToAll = 0
     var skippedQuantized = 0
     var skippedHead = 0
     var skippedNonHidden = 0
@@ -19,6 +21,8 @@ struct DualDeviceRewriteResult: Sendable, CustomStringConvertible {
         [
             "visited=\(visited)",
             "wrapped=\(wrapped)",
+            "wrappedAllToSharded=\(wrappedAllToSharded)",
+            "wrappedShardedToAll=\(wrappedShardedToAll)",
             "skippedQuantized=\(skippedQuantized)",
             "skippedHead=\(skippedHead)",
             "skippedNonHidden=\(skippedNonHidden)",
@@ -38,37 +42,56 @@ private func alignedDown(_ value: Int, align: Int) -> Int {
     return (value / align) * align
 }
 
-private func splitRows(outputFeatures: Int, policy: DualDevicePolicy) -> (gpuRows: Int, aneRows: Int)? {
+private func splitDimension(totalFeatures: Int, policy: DualDevicePolicy) -> (gpuShard: Int, aneShard: Int)? {
     let align = max(policy.splitAlign, 1)
-    guard outputFeatures >= max(policy.minOutputFeatures, align * 2) else {
+    guard totalFeatures >= max(policy.minOutputFeatures, align * 2) else {
         return nil
     }
 
-    let targetAneRows = Int(Double(outputFeatures) * policy.aneFraction)
-    var aneRows = alignedDown(targetAneRows, align: align)
-    if aneRows < align {
-        aneRows = align
+    let targetAneShard = Int(Double(totalFeatures) * policy.aneFraction)
+    var aneShard = alignedDown(targetAneShard, align: align)
+    if aneShard < align {
+        aneShard = align
     }
 
-    let maxAneRows = alignedDown(outputFeatures - align, align: align)
-    if aneRows > maxAneRows {
-        aneRows = maxAneRows
+    let maxAneShard = alignedDown(totalFeatures - align, align: align)
+    if aneShard > maxAneShard {
+        aneShard = maxAneShard
     }
 
-    let gpuRows = outputFeatures - aneRows
-    guard aneRows >= align, gpuRows >= align else {
+    let gpuShard = totalFeatures - aneShard
+    guard aneShard >= align, gpuShard >= align else {
         return nil
     }
 
-    guard aneRows % align == 0, gpuRows % align == 0 else {
+    guard aneShard % align == 0, gpuShard % align == 0 else {
         return nil
     }
 
-    return (gpuRows, aneRows)
+    return (gpuShard, aneShard)
 }
 
 private func keyPathComponents(_ key: String) -> [String] {
     key.split(separator: ".").map(String.init)
+}
+
+private func selectSharding(for keyComponents: [String], linear: Linear) -> DualDeviceLinearSharding {
+    let lowered = keyComponents.map { $0.lowercased() }
+    if let leaf = lowered.last {
+        if leaf == "down_proj" || leaf == "down" || leaf == "w2" || leaf == "fc2" {
+            return .shardedToAll
+        }
+        if leaf.contains("down") {
+            return .shardedToAll
+        }
+    }
+
+    let outputFeatures = linear.weight.dim(0)
+    let inputFeatures = linear.weight.dim(1)
+    if outputFeatures < inputFeatures {
+        return .shardedToAll
+    }
+    return .allToSharded
 }
 
 func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolicy) -> DualDeviceRewriteResult {
@@ -111,21 +134,24 @@ func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolic
             continue
         }
 
-        let outputFeatures = linear.weight.dim(0)
-        guard outputFeatures >= policy.minOutputFeatures else {
+        let sharding = selectSharding(for: keyComponents, linear: linear)
+        let splitDimensionSize =
+            (sharding == .allToSharded) ? linear.weight.dim(0) : linear.weight.dim(1)
+        guard splitDimensionSize >= policy.minOutputFeatures else {
             result.skippedSmall += 1
             continue
         }
 
-        guard let split = splitRows(outputFeatures: outputFeatures, policy: policy) else {
+        guard let split = splitDimension(totalFeatures: splitDimensionSize, policy: policy) else {
             result.skippedSplit += 1
             continue
         }
 
         guard let wrapped = DualDeviceLinear(
             linear: linear,
-            gpuRows: split.gpuRows,
-            aneRows: split.aneRows,
+            sharding: sharding,
+            gpuShardFeatures: split.gpuShard,
+            aneShardFeatures: split.aneShard,
             minPrefillTokens: policy.minPrefillTokens,
             synchronizeBranchesBeforeMerge: policy.synchronizeBranchesBeforeMerge
         ) else {
@@ -135,6 +161,12 @@ func rewriteModelForDualDevice(model: any LanguageModel, policy: DualDevicePolic
 
         replacements.append((key, wrapped))
         result.wrapped += 1
+        switch sharding {
+        case .allToSharded:
+            result.wrappedAllToSharded += 1
+        case .shardedToAll:
+            result.wrappedShardedToAll += 1
+        }
     }
 
     if !replacements.isEmpty {

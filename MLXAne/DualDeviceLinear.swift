@@ -2,16 +2,25 @@ import Foundation
 import MLX
 import MLXNN
 
+enum DualDeviceLinearSharding: String, Sendable {
+    case allToSharded = "all-to-sharded"
+    case shardedToAll = "sharded-to-all"
+}
+
 final class DualDeviceLinear: Linear {
     let inputFeatures: Int
     let outputFeatures: Int
-    let gpuRows: Int
-    let aneRows: Int
+    let sharding: DualDeviceLinearSharding
+    let gpuShardFeatures: Int
+    let aneShardFeatures: Int
 
     private let gpuWeightT: MLXArray
+    private let aneWeightT: MLXArray
+
+    private let gpuBias: MLXArray?
+    private let aneBias: MLXArray?
     private let mergedBiasGPU: MLXArray?
 
-    private let aneWeightT: MLXArray
     private let aneComputeDType: DType
     private let minPrefillTokens: Int
     private let synchronizeBranchesBeforeMerge: Bool
@@ -43,8 +52,9 @@ final class DualDeviceLinear: Linear {
 
     init?(
         linear: Linear,
-        gpuRows: Int,
-        aneRows: Int,
+        sharding: DualDeviceLinearSharding,
+        gpuShardFeatures: Int,
+        aneShardFeatures: Int,
         minPrefillTokens: Int,
         synchronizeBranchesBeforeMerge: Bool
     ) {
@@ -59,32 +69,66 @@ final class DualDeviceLinear: Linear {
             return nil
         }
 
-        guard gpuRows > 0, aneRows > 0, gpuRows + aneRows == outputFeatures else {
-            return nil
-        }
-
         self.inputFeatures = inputFeatures
         self.outputFeatures = outputFeatures
-        self.gpuRows = gpuRows
-        self.aneRows = aneRows
+        self.sharding = sharding
+        self.gpuShardFeatures = gpuShardFeatures
+        self.aneShardFeatures = aneShardFeatures
         self.minPrefillTokens = max(2, minPrefillTokens)
         self.synchronizeBranchesBeforeMerge = synchronizeBranchesBeforeMerge
         self.aneComputeDType = Self.chooseAneComputeDType(weightDType: linear.weight.dtype)
 
-        let gpuWeight = linear.weight[0 ..< gpuRows, 0 ..< inputFeatures, stream: .gpu]
-        let aneWeight = linear.weight[gpuRows ..< outputFeatures, 0 ..< inputFeatures, stream: .ane]
-            .asType(aneComputeDType, stream: .ane)
+        switch sharding {
+        case .allToSharded:
+            guard gpuShardFeatures > 0, aneShardFeatures > 0,
+                gpuShardFeatures + aneShardFeatures == outputFeatures
+            else {
+                return nil
+            }
 
-        self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
-        self.aneWeightT = contiguous(
-            aneWeight.transposed(stream: .ane),
-            stream: .ane
-        )
+            let gpuWeight = linear.weight[0 ..< gpuShardFeatures, 0 ..< inputFeatures, stream: .gpu]
+            let aneWeight = linear.weight[
+                gpuShardFeatures ..< outputFeatures, 0 ..< inputFeatures, stream: .ane
+            ].asType(aneComputeDType, stream: .ane)
 
-        if let bias = linear.bias {
-            self.mergedBiasGPU = contiguous(bias[0 ..< outputFeatures, stream: .gpu], stream: .gpu)
-        } else {
+            self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
+            self.aneWeightT = contiguous(aneWeight.transposed(stream: .ane), stream: .ane)
+
+            if let bias = linear.bias {
+                self.gpuBias = contiguous(bias[0 ..< gpuShardFeatures, stream: .gpu], stream: .gpu)
+                self.aneBias = contiguous(
+                    bias[gpuShardFeatures ..< outputFeatures, stream: .ane]
+                        .asType(aneComputeDType, stream: .ane),
+                    stream: .ane
+                )
+            } else {
+                self.gpuBias = nil
+                self.aneBias = nil
+            }
             self.mergedBiasGPU = nil
+
+        case .shardedToAll:
+            guard gpuShardFeatures > 0, aneShardFeatures > 0,
+                gpuShardFeatures + aneShardFeatures == inputFeatures
+            else {
+                return nil
+            }
+
+            let gpuWeight = linear.weight[0 ..< outputFeatures, 0 ..< gpuShardFeatures, stream: .gpu]
+            let aneWeight = linear.weight[
+                0 ..< outputFeatures, gpuShardFeatures ..< inputFeatures, stream: .ane
+            ].asType(aneComputeDType, stream: .ane)
+
+            self.gpuWeightT = contiguous(gpuWeight.transposed(stream: .gpu), stream: .gpu)
+            self.aneWeightT = contiguous(aneWeight.transposed(stream: .ane), stream: .ane)
+
+            self.gpuBias = nil
+            self.aneBias = nil
+            if let bias = linear.bias {
+                self.mergedBiasGPU = contiguous(bias[0 ..< outputFeatures, stream: .gpu], stream: .gpu)
+            } else {
+                self.mergedBiasGPU = nil
+            }
         }
 
         super.init(weight: linear.weight, bias: linear.bias)
@@ -95,23 +139,64 @@ final class DualDeviceLinear: Linear {
             return super.callAsFunction(x)
         }
 
-        let gpuOut = matmul(x, gpuWeightT, stream: .gpu)
+        switch sharding {
+        case .allToSharded:
+            return forwardAllToSharded(x)
+        case .shardedToAll:
+            return forwardShardedToAll(x)
+        }
+    }
+
+    private func moveToGPU(_ value: MLXArray, targetDType: DType) -> MLXArray {
+        if value.dtype == targetDType {
+            return contiguous(value, stream: .gpu)
+        }
+        return value.asType(targetDType, stream: .gpu)
+    }
+
+    private func forwardAllToSharded(_ x: MLXArray) -> MLXArray {
+        var gpuOut = matmul(x, gpuWeightT, stream: .gpu)
+        if let gpuBias {
+            gpuOut = add(gpuOut, gpuBias, stream: .gpu)
+        }
 
         let xAne = (x.dtype == aneComputeDType) ? x : x.asType(aneComputeDType, stream: .ane)
         let aneInput = contiguous(xAne, stream: .ane)
-        let aneOutRaw = matmul(aneInput, aneWeightT, stream: .ane)
-
-        // Keep merge on GPU stream so dependency tracking is explicit and we
-        // avoid eager host-side barriers by default.
-        let aneOut = (aneOutRaw.dtype == gpuOut.dtype)
-            ? contiguous(aneOutRaw, stream: .gpu)
-            : aneOutRaw.asType(gpuOut.dtype, stream: .gpu)
-        if synchronizeBranchesBeforeMerge {
-            eval(aneOut)
+        var aneOut = matmul(aneInput, aneWeightT, stream: .ane)
+        if let aneBias {
+            aneOut = add(aneOut, aneBias, stream: .ane)
         }
-        let merged = concatenated([gpuOut, aneOut], axis: -1, stream: .gpu)
+
+        let aneOutGPU = moveToGPU(aneOut, targetDType: gpuOut.dtype)
+        if synchronizeBranchesBeforeMerge {
+            eval(aneOutGPU)
+        }
+        return concatenated([gpuOut, aneOutGPU], axis: -1, stream: .gpu)
+    }
+
+    private func forwardShardedToAll(_ x: MLXArray) -> MLXArray {
+        let inputShards = x.split(indices: [gpuShardFeatures], axis: -1, stream: .gpu)
+        guard inputShards.count == 2 else {
+            return super.callAsFunction(x)
+        }
+
+        let gpuInput = contiguous(inputShards[0], stream: .gpu)
+        let aneInputSource = inputShards[1]
+        let aneInputTyped = (aneInputSource.dtype == aneComputeDType)
+            ? aneInputSource
+            : aneInputSource.asType(aneComputeDType, stream: .ane)
+        let aneInput = contiguous(aneInputTyped, stream: .ane)
+
+        let gpuPartial = matmul(gpuInput, gpuWeightT, stream: .gpu)
+        let anePartialRaw = matmul(aneInput, aneWeightT, stream: .ane)
+        let anePartial = moveToGPU(anePartialRaw, targetDType: gpuPartial.dtype)
+        if synchronizeBranchesBeforeMerge {
+            eval(anePartial)
+        }
+
+        var merged = add(gpuPartial, anePartial, stream: .gpu)
         if let mergedBiasGPU {
-            return add(merged, mergedBiasGPU, stream: .gpu)
+            merged = add(merged, mergedBiasGPU, stream: .gpu)
         }
         return merged
     }

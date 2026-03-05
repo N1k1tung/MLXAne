@@ -214,8 +214,8 @@ class InputSource {
                     Thread.sleep(forTimeInterval: 0.1)
                     continue
                 }
-                if input.starts(with: "readFile:"), FileManager.default.fileExists(atPath: input.replacing("readFile:", with: "")) {
-                    input = (try? String(contentsOfFile: input.replacing("readFile:", with: ""), encoding: .utf8)) ?? input
+                if input.starts(with: "readfile:"), FileManager.default.fileExists(atPath: input.replacing("readfile:", with: "")) {
+                    input = (try? String(contentsOfFile: input.replacing("readfile:", with: ""), encoding: .utf8)) ?? input
                 }
                 print("input length: \(input.count)")
                 Task { @MainActor [weak self] in
