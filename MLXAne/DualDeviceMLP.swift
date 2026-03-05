@@ -36,6 +36,27 @@ private func mlpSplitDimension(totalFeatures: Int, policy: DualDevicePolicy) -> 
     return (gpuShard, aneShard)
 }
 
+// Keep SiLU on the compiled path so ANE can match CompiledSigmoidMultiply.
+private let compiledSiluOnANE: @Sendable (MLXArray) -> MLXArray = {
+    compile(shapeless: true) { x in
+        multiply(x, sigmoid(x, stream: .ane), stream: .ane)
+    }
+}()
+
+private let compiledSiluOnGPU: @Sendable (MLXArray) -> MLXArray = {
+    compile(shapeless: true) { x in
+        multiply(x, sigmoid(x, stream: .gpu), stream: .gpu)
+    }
+}()
+
+@inline(__always)
+private func compiledSilu(_ x: MLXArray, stream: StreamOrDevice) -> MLXArray {
+    if stream == .gpu {
+        return compiledSiluOnGPU(x)
+    }
+    return compiledSiluOnANE(x)
+}
+
 final class DualDeviceMLP: Module, UnaryLayer {
     @ModuleInfo(key: "gate_proj") var gate: DualDeviceLinear
     @ModuleInfo(key: "up_proj") var up: DualDeviceLinear
@@ -111,7 +132,10 @@ final class DualDeviceMLP: Module, UnaryLayer {
         }
 
         let gpuActivated = silu(gateParts.gpu)
-        let otherActivated = silu(gateParts.other)
+        let otherActivated = compiledSilu(gateParts.other, stream: gate.otherStream)
+//        let otherSigmoid = sigmoid(gateParts.other, stream: gate.otherStream)
+//        let otherActivated = multiply(gateParts.other, otherSigmoid, stream: gate.otherStream)
+
         let gpuHidden = multiply(gpuActivated, upParts.gpu, stream: .gpu)
         let otherHidden = multiply(otherActivated, upParts.other, stream: gate.otherStream)
 

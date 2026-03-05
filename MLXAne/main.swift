@@ -67,6 +67,7 @@ actor ChatEngine {
                 let rewriteResult = rewriteModelForDualDevice(model: modelContext.model, policy: policy)
                 dualDiagnostics.rewriteResult = rewriteResult
                 print("[DualDevice] rewrite: \(rewriteResult)")
+                modelContext.model.rebuildCaches()
             }
             eval(modelContext.model)
             self.session = ChatSession(modelContext, generateParameters: GenerateParameters(maxTokens: maxTokens))
