@@ -16,9 +16,7 @@ actor ChatEngine {
     private var session: ChatSession?
     let maxTokens = 50
     private var dualDiagnostics: DualDeviceDiagnostics
-//    private let model: ModelConfiguration = LLMRegistry.qwen3_0_6b_4bit
-//    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/gptoss20b_8bit"))
-    private let model: ModelConfiguration = .init(directory: URL(filePath: "/Users/nrodin/models/nanbeige4.1_3b"))
+    private let model: ModelConfiguration = .init(directory: URL(filePath: "~/models/gptoss20b_8bit"))
 
     init(dualDiagnostics: DualDeviceDiagnostics) {
         self.dualDiagnostics = dualDiagnostics
@@ -74,7 +72,8 @@ actor ChatEngine {
                 modelContext,
                 generateParameters: GenerateParameters(
                     maxTokens: maxTokens,
-                    temperature: 0.0
+                    temperature: 0.0,
+                    prefillStepSize: 2048
                 )
             )
         }

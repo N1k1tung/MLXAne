@@ -1,6 +1,8 @@
 import Foundation
 import MLX
 import MLXRandom
+import MLXLMCommon
+import CoreImage
 
 struct BenchConfig {
     let warmup: Int

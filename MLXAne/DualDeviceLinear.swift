@@ -26,11 +26,9 @@ final class DualDeviceLinear: Linear {
 
     // Keep async dual-device execution bounded so GPU command buffers do not
     // accumulate an unbounded number of ANE-dependent waits.
-    private static let asyncCheckpointStride: UInt = 8
+    private static let asyncCheckpointStride: UInt = 32
     private static let asyncCheckpointLock = UnfairLock()
     nonisolated(unsafe) private static var asyncCheckpointCounter = 0
-
-    let otherStream: StreamOrDevice = .ane
 
     private static func chooseAneComputeDType(weightDType: DType) -> DType {
         switch weightDType {
@@ -215,6 +213,7 @@ final class DualDeviceLinear: Linear {
     }
 
     private func shouldCheckpointBranchMerge() -> Bool {
+        return true
         return Self.asyncCheckpointLock.withLock {
             Self.asyncCheckpointCounter += 1
             if Self.asyncCheckpointCounter >= Self.asyncCheckpointStride {

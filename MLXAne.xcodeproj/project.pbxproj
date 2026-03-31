@@ -13,6 +13,8 @@
 		0C336DB82D5A345B00D05F0B /* MLXRandom in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DB72D5A345B00D05F0B /* MLXRandom */; };
 		0C336DBA2D5A36E400D05F0B /* MLXFast in Frameworks */ = {isa = PBXBuildFile; productRef = 0C336DB92D5A36E400D05F0B /* MLXFast */; };
 		0C3BE4DE2F0136EB00B3F498 /* MLXVLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0C3BE4DD2F0136EB00B3F498 /* MLXVLM */; };
+		0C62224E2F7C829A00F668D1 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0C62224D2F7C829A00F668D1 /* MLXLLM */; };
+		0C6222502F7C829A00F668D1 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0C62224F2F7C829A00F668D1 /* MLXLMCommon */; };
 		0C8E092A2EE4D07F007049B7 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0C8E09292EE4D07F007049B7 /* MLXLLM */; };
 		0C8E092C2EE4D086007049B7 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 0C8E092B2EE4D086007049B7 /* MLXLMCommon */; };
 		0C8E092E2EE4D08B007049B7 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 0C8E092D2EE4D08B007049B7 /* MLXLLM */; };
@@ -45,6 +47,7 @@
 
 /* Begin PBXFileReference section */
 		0C336DB22D5A333700D05F0B /* Test */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = Test; sourceTree = BUILT_PRODUCTS_DIR; };
+		0C6222512F7C82B400F668D1 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		0CC18F7B2D527CF5006E0291 /* MLXAne */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = MLXAne; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
@@ -80,11 +83,13 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0C62224E2F7C829A00F668D1 /* MLXLLM in Frameworks */,
 				0C8E092C2EE4D086007049B7 /* MLXLMCommon in Frameworks */,
 				0C8E092A2EE4D07F007049B7 /* MLXLLM in Frameworks */,
 				0C3BE4DE2F0136EB00B3F498 /* MLXVLM in Frameworks */,
 				0C9A9F962D52B1CE0097BAFF /* MLX in Frameworks */,
 				0CC18FE32D52B0C3006E0291 /* MLX in Frameworks */,
+				0C6222502F7C829A00F668D1 /* MLXLMCommon in Frameworks */,
 				0C9A9F9C2D52B25C0097BAFF /* MLX in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -95,6 +100,7 @@
 		0CC18F722D527CF5006E0291 = {
 			isa = PBXGroup;
 			children = (
+				0C6222512F7C82B400F668D1 /* README.md */,
 				0CD439B02F58484F00C8EF57 /* Test */,
 				0CC18F7D2D527CF5006E0291 /* MLXAne */,
 				0CC18F8D2D527E0D006E0291 /* Frameworks */,
@@ -173,6 +179,8 @@
 				0C8E09292EE4D07F007049B7 /* MLXLLM */,
 				0C8E092B2EE4D086007049B7 /* MLXLMCommon */,
 				0C3BE4DD2F0136EB00B3F498 /* MLXVLM */,
+				0C62224D2F7C829A00F668D1 /* MLXLLM */,
+				0C62224F2F7C829A00F668D1 /* MLXLMCommon */,
 			);
 			productName = MLXAne;
 			productReference = 0CC18F7B2D527CF5006E0291 /* MLXAne */;
@@ -203,6 +211,7 @@
 			mainGroup = 0CC18F722D527CF5006E0291;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				0C62224C2F7C829A00F668D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 0CC18F7C2D527CF5006E0291 /* Products */;
@@ -437,6 +446,17 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		0C62224C2F7C829A00F668D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/N1k1tung/mlx-swift-lm";
+			requirement = {
+				branch = "ane-backend";
+				kind = branch;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
 		0C336DA42D5A333700D05F0B /* MLX */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -461,6 +481,16 @@
 		0C3BE4DD2F0136EB00B3F498 /* MLXVLM */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = MLXVLM;
+		};
+		0C62224D2F7C829A00F668D1 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0C62224C2F7C829A00F668D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		0C62224F2F7C829A00F668D1 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0C62224C2F7C829A00F668D1 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
 		};
 		0C8E09292EE4D07F007049B7 /* MLXLLM */ = {
 			isa = XCSwiftPackageProductDependency;

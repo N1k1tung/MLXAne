@@ -129,12 +129,12 @@ final class DualDeviceMLP: Module, UnaryLayer {
         }
 
         let gpuActivated = silu(gateParts.gpu)
-        let otherActivated = compiledSilu(gateParts.other, stream: gate.otherStream)
+        let otherActivated = compiledSilu(gateParts.other, stream: otherStream)
 //        let otherSigmoid = sigmoid(gateParts.other, stream: gate.otherStream)
 //        let otherActivated = multiply(gateParts.other, otherSigmoid, stream: gate.otherStream)
 
         let gpuHidden = multiply(gpuActivated, upParts.gpu, stream: .gpu)
-        let otherHidden = multiply(otherActivated, upParts.other, stream: gate.otherStream)
+        let otherHidden = multiply(otherActivated, upParts.other, stream: otherStream)
 
         if let merged = down.projectShardedToAllFromParts(
             gpuInput: gpuHidden,
