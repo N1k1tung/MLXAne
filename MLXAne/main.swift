@@ -16,7 +16,7 @@ actor ChatEngine {
     private var session: ChatSession?
     let maxTokens = 50
     private var dualDiagnostics: DualDeviceDiagnostics
-    private let model: ModelConfiguration = .init(directory: URL(filePath: "~/models/gptoss20b_8bit"))
+    private let model: ModelConfiguration = .init(directory: URL(filePath: "~/models/nanbeige4.1_3b"))
 
     init(dualDiagnostics: DualDeviceDiagnostics) {
         self.dualDiagnostics = dualDiagnostics
